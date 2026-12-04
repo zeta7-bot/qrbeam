@@ -112,7 +112,9 @@ function renderSummary(): void {
   if (!prepared) return;
   const m = prepared.manifest;
   $('sum-label').textContent = m.isText ? 'Teks' : 'File';
-  $('sum-name').textContent = m.isText ? `${m.totalSize} byte` : m.filename;
+  $('sum-name').textContent = m.isText
+    ? textPreview || 'teks'
+    : m.filename;
   $('sum-size').textContent = formatBytes(m.totalSize);
   $('sum-chunks').textContent = prepared.soloFrame ? '1 frame' : `${m.totalChunks} potongan`;
   $('sum-eta').textContent = prepared.soloFrame
@@ -143,6 +145,7 @@ document.querySelectorAll<HTMLElement>('.tab').forEach((tab) => {
 });
 
 let textTimer = 0;
+let textPreview = '';
 const textInput = $<HTMLTextAreaElement>('text-input');
 
 async function applyText(value: string): Promise<void> {
@@ -151,6 +154,8 @@ async function applyText(value: string): Promise<void> {
     resetPrepared();
     return;
   }
+  const flat = value.replace(/\s+/g, ' ').trim();
+  textPreview = flat.length > 38 ? `${flat.slice(0, 38)}…` : flat;
   prepared = await sender.loadText(value);
   $('send-summary').classList.remove('hidden');
   btnStart.disabled = false;
