@@ -1,0 +1,25 @@
+{
+  "name": "qrbeam",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Transfer file lewat layar dan kamera. Tanpa jaringan.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --experimental-strip-types test/roundtrip.ts"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "zxing-wasm": "^3.1.8"
+  },
+  "devDependencies": {
+    "@types/pngjs": "^6.0.5",
+    "@types/qrcode": "^1.5.6",
+    "pngjs": "^7.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vite-plugin-pwa": "^2.0.0"
+  }
+}

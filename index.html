@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>qrbeam</title>
+    <meta name="theme-color" content="#0b0f14" />
+    <meta name="description" content="Transfer file lewat layar dan kamera. Tanpa jaringan." />
+  </head>
+  <body>
+    <main id="app">
+      <!-- ── Beranda ───────────────────────────────────────────── -->
+      <section id="screen-home" class="screen is-active">
+        <header class="brand">qrbeam</header>
+        <p class="tagline">Transfer file lewat layar dan kamera. Tanpa jaringan.</p>
+
+        <div class="choices">
+          <button id="btn-goto-send" class="big">
+            <span class="glyph">↑</span>
+            <span class="label">Kirim</span>
+            <small>tampilkan QR</small>
+          </button>
+          <button id="btn-goto-recv" class="big">
+            <span class="glyph">↓</span>
+            <span class="label">Terima</span>
+            <small>scan pakai kamera</small>
+          </button>
+        </div>
+
+        <footer class="foot">satu arah · tanpa server · nol jaringan</footer>
+      </section>
+
+      <!-- ── Pengirim ──────────────────────────────────────────── -->
+      <section id="screen-send" class="screen">
+        <button class="back" data-back>←</button>
+        <h2>Kirim</h2>
+
+        <label id="drop" class="drop">
+          <input id="file-input" type="file" hidden />
+          <span id="drop-label">Pilih file</span>
+        </label>
+
+        <div id="send-summary" class="summary hidden">
+          <div class="row"><span>File</span><b id="sum-name">—</b></div>
+          <div class="row"><span>Ukuran</span><b id="sum-size">—</b></div>
+          <div class="row"><span>Potongan</span><b id="sum-chunks">—</b></div>
+          <div class="row"><span>Perkiraan</span><b id="sum-eta">—</b></div>
+        </div>
+
+        <label class="field">
+          <span>Framerate <output id="fps-out">12</output> fps</span>
+          <input id="fps" type="range" min="4" max="20" step="1" value="12" />
+        </label>
+
+        <button id="btn-start" class="primary" disabled>Mulai</button>
+      </section>
+
+      <!-- ── Penerima ──────────────────────────────────────────── -->
+      <section id="screen-recv" class="screen">
+        <button class="back" data-back>←</button>
+        <h2>Terima</h2>
+
+        <div class="camera-wrap">
+          <video id="video" playsinline muted></video>
+          <div class="guide" aria-hidden="true"></div>
+        </div>
+
+        <div id="recv-status" class="status">Kamera belum aktif</div>
+        <div id="recv-detail" class="detail"></div>
+        <div class="progress"><div id="progress-bar"></div></div>
+
+        <div class="recv-actions">
+          <button id="btn-camera" class="primary">Nyalakan kamera</button>
+          <button id="btn-save" class="primary hidden">Simpan file</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Layar penuh pengirim -->
+    <div id="send-stage" class="stage hidden">
+      <canvas id="qr-canvas"></canvas>
+      <div class="stage-hud">
+        <span id="hud-pass">putaran 0/8</span>
+        <span id="hud-frame"></span>
+      </div>
+      <div class="stage-actions">
+        <button id="btn-restart">Ulangi</button>
+        <button id="btn-stop">Selesai</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
