@@ -35,13 +35,33 @@
         <button class="back" data-back>←</button>
         <h2>Kirim</h2>
 
-        <label id="drop" class="drop">
-          <input id="file-input" type="file" hidden />
-          <span id="drop-label">Pilih file</span>
-        </label>
+        <div class="tabs">
+          <button class="tab is-active" data-mode="file">File</button>
+          <button class="tab" data-mode="text">Teks</button>
+        </div>
+
+        <div id="pane-file">
+          <label id="drop" class="drop">
+            <input id="file-input" type="file" hidden />
+            <span id="drop-label">Pilih file</span>
+          </label>
+        </div>
+
+        <div id="pane-text" class="hidden">
+          <textarea
+            id="text-input"
+            placeholder="Tulis atau tempel teks di sini…"
+            rows="6"
+            spellcheck="false"
+          ></textarea>
+          <div class="text-meta">
+            <span id="text-count">0 karakter</span>
+            <span id="text-size"></span>
+          </div>
+        </div>
 
         <div id="send-summary" class="summary hidden">
-          <div class="row"><span>File</span><b id="sum-name">—</b></div>
+          <div class="row"><span id="sum-label">File</span><b id="sum-name">—</b></div>
           <div class="row"><span>Ukuran</span><b id="sum-size">—</b></div>
           <div class="row"><span>Potongan</span><b id="sum-chunks">—</b></div>
           <div class="row"><span>Perkiraan</span><b id="sum-eta">—</b></div>
@@ -72,6 +92,11 @@
         <div class="recv-actions">
           <button id="btn-camera" class="primary">Nyalakan kamera</button>
           <button id="btn-save" class="primary hidden">Simpan file</button>
+        </div>
+
+        <div id="recv-text" class="text-panel hidden">
+          <pre id="recv-text-body"></pre>
+          <button id="btn-copy" class="primary">Salin teks</button>
         </div>
       </section>
     </main>

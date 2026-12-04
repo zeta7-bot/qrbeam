@@ -1,5 +1,13 @@
 import QRCode from 'qrcode';
-import { buildPass, CHUNK_SIZE, QR_EC, QR_VERSION, preparePayload, type Prepared } from './protocol';
+import {
+  buildPass,
+  CHUNK_SIZE,
+  QR_EC,
+  QR_VERSION,
+  preparePayload,
+  prepareText,
+  type Prepared,
+} from './protocol';
 
 export const PASSES = 8;
 
@@ -38,6 +46,19 @@ export class Sender {
     return prepared;
   }
 
+  async loadText(text: string): Promise<Prepared> {
+    const prepared = await prepareText(text);
+    this.prepared = prepared;
+    this.pass = buildPass(prepared);
+    this.hooks.onReady?.(prepared);
+    return prepared;
+  }
+
+  /** true = isi data muat satu QR, tidak perlu animasi. */
+  get isStatic(): boolean {
+    return this.pass.length === 1;
+  }
+
   async start(): Promise<void> {
     if (!this.prepared || this.running) return;
     this.running = true;
@@ -45,8 +66,32 @@ export class Sender {
     this.passNo = 0;
     this.sizingCanvas();
     await this.lockScreen();
+
+    if (this.isStatic) {
+      // Satu frame: tampilkan sekali, diam, biarkan pengguna scan.
+      await this.renderFrame(this.pass[0]);
+      this.hooks.onPass?.(1, 1);
+      this.hooks.onFrame?.(1, 1);
+      return;
+    }
+
     this.hooks.onPass?.(1, PASSES);
     void this.loop();
+  }
+
+  private async renderFrame(frame: Uint8Array): Promise<void> {
+    await QRCode.toCanvas(
+      this.canvas,
+      // mode byte supaya data biner tidak dirusak encoder UTF-8
+      [{ data: frame, mode: 'byte' }] as never,
+      {
+        version: QR_VERSION,
+        errorCorrectionLevel: QR_EC,
+        margin: 1,
+        width: this.canvas.width,
+        color: { dark: '#000000', light: '#ffffff' },
+      },
+    );
   }
 
   stop(): void {
@@ -70,18 +115,7 @@ export class Sender {
     const frame = this.pass[this.cursor];
 
     try {
-      await QRCode.toCanvas(
-        this.canvas,
-        // mode byte supaya data biner tidak dirusak encoder UTF-8
-        [{ data: frame, mode: 'byte' }] as never,
-        {
-          version: QR_VERSION,
-          errorCorrectionLevel: QR_EC,
-          margin: 1,
-          width: this.canvas.width,
-          color: { dark: '#000000', light: '#ffffff' },
-        },
-      );
+      await this.renderFrame(frame);
     } catch (err) {
       console.error('gagal render QR', err);
       this.stop();

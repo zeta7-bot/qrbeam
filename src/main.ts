@@ -94,8 +94,8 @@ let prepared: Prepared | null = null;
 const sender = new Sender(
   qrCanvas,
   {
-    onPass: (pass) => {
-      $('hud-pass').textContent = `putaran ${pass}/${PASSES}`;
+    onPass: (pass, passes) => {
+      $('hud-pass').textContent = passes === 1 ? 'QR statis' : `putaran ${pass}/${passes}`;
     },
     onFrame: (frame, total) => {
       $('hud-frame').textContent = `frame ${frame}/${total}`;
@@ -111,13 +111,61 @@ const sender = new Sender(
 function renderSummary(): void {
   if (!prepared) return;
   const m = prepared.manifest;
-  $('sum-name').textContent = m.filename;
+  $('sum-label').textContent = m.isText ? 'Teks' : 'File';
+  $('sum-name').textContent = m.isText ? `${m.totalSize} byte` : m.filename;
   $('sum-size').textContent = formatBytes(m.totalSize);
-  $('sum-chunks').textContent = `${m.totalChunks} potongan`;
-  $('sum-eta').textContent = formatDuration(
-    estimateSeconds(prepared, PASSES, Number(fpsInput.value)),
-  );
+  $('sum-chunks').textContent = prepared.soloFrame ? '1 frame' : `${m.totalChunks} potongan`;
+  $('sum-eta').textContent = prepared.soloFrame
+    ? 'sekali scan'
+    : formatDuration(estimateSeconds(prepared, PASSES, Number(fpsInput.value)));
 }
+
+/* ── Tab File / Teks ──────────────────────────────────────── */
+let mode: 'file' | 'text' = 'file';
+
+function resetPrepared(): void {
+  prepared = null;
+  btnStart.disabled = true;
+  btnStart.textContent = 'Mulai';
+  $('send-summary').classList.add('hidden');
+}
+
+document.querySelectorAll<HTMLElement>('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    mode = (tab.dataset.mode as 'file' | 'text') ?? 'file';
+    document
+      .querySelectorAll<HTMLElement>('.tab')
+      .forEach((t) => t.classList.toggle('is-active', t === tab));
+    $('pane-file').classList.toggle('hidden', mode !== 'file');
+    $('pane-text').classList.toggle('hidden', mode !== 'text');
+    resetPrepared();
+  });
+});
+
+let textTimer = 0;
+const textInput = $<HTMLTextAreaElement>('text-input');
+
+async function applyText(value: string): Promise<void> {
+  if (mode !== 'text') return;
+  if (!value.trim()) {
+    resetPrepared();
+    return;
+  }
+  prepared = await sender.loadText(value);
+  $('send-summary').classList.remove('hidden');
+  btnStart.disabled = false;
+  btnStart.textContent = 'Mulai';
+  renderSummary();
+}
+
+textInput.addEventListener('input', () => {
+  const value = textInput.value;
+  const bytes = new TextEncoder().encode(value).length;
+  $('text-count').textContent = `${value.length} karakter`;
+  $('text-size').textContent = bytes > 0 ? formatBytes(bytes) : '';
+  window.clearTimeout(textTimer);
+  textTimer = window.setTimeout(() => void applyText(value), 250);
+});
 
 $<HTMLInputElement>('file-input').addEventListener('change', async (event) => {
   const file = (event.target as HTMLInputElement).files?.[0];
@@ -214,6 +262,8 @@ function resetReceiverState(): void {
   readyBlob = null;
   readyName = '';
   btnSave.classList.add('hidden');
+  $('recv-text').classList.add('hidden');
+  $('recv-text-body').textContent = '';
   setProgress(0);
 }
 
@@ -266,6 +316,18 @@ async function finish(): Promise<void> {
     }
 
     const data = assembler.assemble();
+
+    if (m.isText) {
+      // Teks: tampilkan langsung, tanpa download.
+      receiver?.stop();
+      btnCamera.classList.add('hidden');
+      readyBlob = null;
+      $('recv-text-body').textContent = new TextDecoder().decode(data);
+      $('recv-text').classList.remove('hidden');
+      setStatus('Teks diterima', `${m.totalSize} byte · sha256 cocok`);
+      return;
+    }
+
     readyBlob = new Blob([data as unknown as BlobPart], { type: 'application/octet-stream' });
     readyName = m.filename;
     receiver?.stop();
@@ -297,6 +359,23 @@ btnCamera.addEventListener('click', async () => {
     setStatus('Menunggu data awal…', 'arahkan kamera ke QR di layar pengirim');
   } catch {
     /* pesan sudah ditangani onError */
+  }
+});
+
+$('btn-copy').addEventListener('click', async () => {
+  const text = $('recv-text-body').textContent ?? '';
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Teks disalin');
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    toast('Teks disalin');
   }
 });
 

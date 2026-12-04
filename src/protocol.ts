@@ -9,6 +9,12 @@ export const PROTOCOL_VERSION = 0x00;
 
 export const T_MANIFEST = 0x4d; // 'M'
 export const T_DATA = 0x44; // 'D'
+/** Manifest + payload dalam satu frame. Dipakai kalau seluruh data muat sekali scan. */
+export const T_SOLO = 0x53; // 'S'
+
+/** Bit flag di manifest. */
+export const FLAG_COMPRESSED = 0x01; // disiapkan untuk v1
+export const FLAG_TEXT = 0x02;
 
 /** Manifest dikirim ulang tiap N frame supaya penerima yang join telat tetap kebagian. */
 export const MANIFEST_INTERVAL = 16;
@@ -30,11 +36,15 @@ export interface Manifest {
   totalChunks: number;
   sha256: Uint8Array;
   filename: string;
+  /** true = isi payload adalah teks yang ditampilkan langsung di penerima. */
+  isText: boolean;
 }
 
 export type ParsedFrame =
   | { kind: 'manifest'; manifest: Manifest }
   | { kind: 'data'; sessionId: number; index: number; payload: Uint8Array }
+  /** Satu frame berisi manifest sekaligus seluruh payload. */
+  | { kind: 'solo'; manifest: Manifest; payload: Uint8Array }
   | { kind: 'ignore'; reason: string };
 
 const CRC_TABLE = (() => {
@@ -64,7 +74,7 @@ export function buildManifest(m: Manifest): Uint8Array {
   const v = new DataView(out.buffer);
   out[0] = T_MANIFEST;
   out[1] = PROTOCOL_VERSION;
-  out[2] = 0x00; // flags: bit0 = dikompresi (v0 belum)
+  out[2] = m.isText ? FLAG_TEXT : 0x00;
   v.setUint32(3, m.sessionId, false);
   v.setUint32(7, m.totalSize, false);
   v.setUint16(11, m.chunkSize, false);
@@ -76,7 +86,9 @@ export function buildManifest(m: Manifest): Uint8Array {
 }
 
 export function parseManifest(b: Uint8Array): Manifest | null {
-  if (b.length < 48 || b[0] !== T_MANIFEST || b[1] !== PROTOCOL_VERSION) return null;
+  if (b.length < 48) return null;
+  if (b[0] !== T_MANIFEST && b[0] !== T_SOLO) return null;
+  if (b[1] !== PROTOCOL_VERSION) return null;
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const nameLen = b[47];
   if (b.length < 48 + nameLen) return null;
@@ -87,7 +99,18 @@ export function parseManifest(b: Uint8Array): Manifest | null {
     totalChunks: v.getUint16(13, false),
     sha256: b.slice(15, 47),
     filename: new TextDecoder().decode(b.subarray(48, 48 + nameLen)),
+    isText: (b[2] & FLAG_TEXT) !== 0,
   };
+}
+
+/** Manifest + payload dalam satu frame. */
+export function buildSoloFrame(manifest: Manifest, payload: Uint8Array): Uint8Array {
+  const head = buildManifest({ ...manifest, totalChunks: 1, chunkSize: payload.length });
+  head[0] = T_SOLO;
+  const out = new Uint8Array(head.length + payload.length);
+  out.set(head, 0);
+  out.set(payload, head.length);
+  return out;
 }
 
 export function buildDataFrame(sessionId: number, index: number, payload: Uint8Array): Uint8Array {
@@ -110,6 +133,13 @@ export function parseFrame(bytes: Uint8Array): ParsedFrame {
     return m ? { kind: 'manifest', manifest: m } : { kind: 'ignore', reason: 'manifest rusak' };
   }
 
+  if (bytes[0] === T_SOLO) {
+    const m = parseManifest(bytes);
+    if (!m) return { kind: 'ignore', reason: 'manifest rusak' };
+    const headLen = 48 + bytes[47];
+    return { kind: 'solo', manifest: m, payload: bytes.subarray(headLen) };
+  }
+
   if (bytes[0] === T_DATA) {
     if (bytes.length < 8) return { kind: 'ignore', reason: 'header data rusak' };
     const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -129,6 +159,8 @@ export interface Prepared {
   manifestFrame: Uint8Array;
   /** Frame data, urut index. */
   chunks: Uint8Array[];
+  /** Terisi kalau semuanya muat dalam satu frame (mode teks pendek). */
+  soloFrame: Uint8Array | null;
 }
 
 export async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
@@ -140,6 +172,7 @@ export async function preparePayload(
   data: Uint8Array,
   filename: string,
   chunkSize = CHUNK_SIZE,
+  isText = false,
 ): Promise<Prepared> {
   const hash = await sha256(data);
   const totalChunks = Math.max(1, Math.ceil(data.length / chunkSize));
@@ -157,13 +190,23 @@ export async function preparePayload(
     totalChunks,
     sha256: hash,
     filename,
+    isText,
   };
 
-  return { manifest, manifestFrame: buildManifest(manifest), chunks };
+  // Kalau semuanya muat satu QR, kirim manifest+payload sekaligus: sekali scan.
+  const soloCandidate = buildSoloFrame(manifest, data);
+  const soloFrame = soloCandidate.length <= QR_CAPACITY ? soloCandidate : null;
+
+  return { manifest, manifestFrame: buildManifest(manifest), chunks, soloFrame };
+}
+
+export function prepareText(text: string): Promise<Prepared> {
+  return preparePayload(new TextEncoder().encode(text), 'teks.txt', CHUNK_SIZE, true);
 }
 
 /** Satu putaran pengiriman, manifest disisipkan tiap MANIFEST_INTERVAL frame. */
 export function buildPass(p: Prepared): Uint8Array[] {
+  if (p.soloFrame) return [p.soloFrame];
   const out: Uint8Array[] = [p.manifestFrame];
   p.chunks.forEach((chunk, i) => {
     if (i > 0 && i % MANIFEST_INTERVAL === 0) out.push(p.manifestFrame);
@@ -173,6 +216,7 @@ export function buildPass(p: Prepared): Uint8Array[] {
 }
 
 export function passLength(prepared: Prepared): number {
+  if (prepared.soloFrame) return 1;
   return prepared.chunks.length + 1 + Math.floor((prepared.chunks.length - 1) / MANIFEST_INTERVAL);
 }
 
@@ -212,6 +256,16 @@ export class Assembler {
 
   add(frame: ParsedFrame): AssemblerEvent {
     if (frame.kind === 'ignore') return { kind: 'rejected', reason: frame.reason };
+
+    if (frame.kind === 'solo') {
+      if (this.manifest && this.manifest.sessionId !== frame.manifest.sessionId) {
+        return { kind: 'rejected', reason: 'sesi lain' };
+      }
+      this.manifest = frame.manifest;
+      this.chunks.clear();
+      this.chunks.set(0, frame.payload);
+      return { kind: 'complete' };
+    }
 
     if (frame.kind === 'manifest') {
       if (this.manifest && this.manifest.sessionId !== frame.manifest.sessionId) {

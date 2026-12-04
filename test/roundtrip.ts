@@ -17,6 +17,7 @@ import {
   buildPass,
   parseFrame,
   preparePayload,
+  prepareText,
   QR_EC,
   QR_VERSION,
   sha256,
@@ -138,6 +139,30 @@ async function main(): Promise<void> {
   const missing = new Assembler();
   for (const bytes of decoded.slice(0, decoded.length - 3)) missing.add(parseFrame(bytes));
   check('frame hilang -> tidak lengkap (perilaku v0)', !missing.isComplete, 'ini yang nanti dibereskan fountain code');
+
+  // 5. Mode teks pendek: seluruh isi harus muat satu QR (solo frame).
+  const pendek = 'Halo Yan, ini teks pendek lewat QR.';
+  const teks = await prepareText(pendek);
+  check('teks pendek -> solo frame', teks.soloFrame !== null);
+  check('solo frame muat satu QR', (teks.soloFrame?.length ?? 1e9) <= 1273, `${teks.soloFrame?.length} byte`);
+
+  if (teks.soloFrame) {
+    const bytes = await decodeQr(await renderQr(teks.soloFrame));
+    check('solo frame ter-decode', !!bytes);
+    if (bytes) {
+      const solo = new Assembler();
+      const ev = solo.add(parseFrame(bytes));
+      check('solo frame langsung complete', ev.kind === 'complete');
+      check('teks utuh setelah decode', new TextDecoder().decode(solo.assemble()) === pendek);
+      check('flag teks terbaca', solo.manifest?.isText === true);
+    }
+  }
+
+  // 6. Teks panjang tetap jalan lewat jalur multi-frame, flag teks ikut.
+  const panjang = 'lorem ipsum '.repeat(400);
+  const teksPanjang = await prepareText(panjang);
+  check('teks panjang -> banyak frame', teksPanjang.soloFrame === null && teksPanjang.manifest.totalChunks > 1, `${teksPanjang.manifest.totalChunks} potongan`);
+  check('flag teks ikut di manifest panjang', teksPanjang.manifest.isText === true);
 
   console.log(`\n${failures === 0 ? 'SEMUA LOLOS' : `${failures} GAGAL`}\n`);
   process.exit(failures === 0 ? 0 : 1);
